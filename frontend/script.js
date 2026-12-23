@@ -2,6 +2,7 @@ const API_BASE = 'https://cacheflowtracker.onrender.com';
 
 let expenses = [];
 let currentUser = null;
+let initialDataPromise = null;
 
 const formatINR = (num) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(num);
 
@@ -83,10 +84,22 @@ function hideSplashScreen() {
     setTimeout(() => { splash.style.display = 'none'; }, 500);
 }
 
+function prefetchAppData() {
+    const token = localStorage.getItem('cf_token');
+    if (!token || !localStorage.getItem('tourCompleted')) return null;
+
+    return Promise.all([
+        apiRequest('/api/auth/profile'),
+        apiRequest('/api/expenses')
+    ]);
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     lucide.createIcons();
     document.getElementById('expDate').value = new Date().toISOString().split('T')[0];
     document.getElementById('exportSpecificDate').value = new Date().toISOString().split('T')[0];
+
+    initialDataPromise = prefetchAppData();
 
     const featureText = document.getElementById('featureText');
     setTimeout(() => {
@@ -125,10 +138,14 @@ async function routeUserFlow(retryCount = 0) {
 
     const featureText = document.getElementById('featureText');
     try {
-        currentUser = await apiRequest('/api/auth/profile');
+        const [user, fetchedExpenses] = await (initialDataPromise || prefetchAppData());
+        initialDataPromise = null;
+        currentUser = user;
+        expenses = fetchedExpenses;
         hideSplashScreen();
-        await initDashboardView();
+        await initDashboardView(true);
     } catch (err) {
+        initialDataPromise = null;
         if (err.status === 401) {
             localStorage.removeItem('cf_token');
             hideSplashScreen();
@@ -256,13 +273,17 @@ document.getElementById('logoutBtn').addEventListener('click', (e) => {
     location.reload();
 });
 
-async function initDashboardView() {
+async function initDashboardView(alreadyFetched = false) {
     const mainContent = document.getElementById('appContainer');
     mainContent.style.display = "block";
     setTimeout(() => { mainContent.style.opacity = "1"; }, 50);
 
     document.getElementById('welcomeMessage').innerText = currentUser.name || 'Account';
-    await fetchExpenses();
+    if (alreadyFetched) {
+        updateDashboard(expenses);
+    } else {
+        await fetchExpenses();
+    }
 }
 
 async function fetchExpenses() {
