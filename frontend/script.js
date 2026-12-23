@@ -108,7 +108,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 2000);
 });
 
-async function routeUserFlow() {
+async function routeUserFlow(retryCount = 0) {
     const hasFinishedTour = localStorage.getItem('tourCompleted');
     if (!hasFinishedTour) {
         hideSplashScreen();
@@ -123,17 +123,26 @@ async function routeUserFlow() {
         return;
     }
 
+    const featureText = document.getElementById('featureText');
     try {
         currentUser = await apiRequest('/api/auth/profile');
         hideSplashScreen();
         await initDashboardView();
     } catch (err) {
-        hideSplashScreen();
         if (err.status === 401) {
             localStorage.removeItem('cf_token');
+            hideSplashScreen();
             openAuthModal();
+            return;
+        }
+
+        if (retryCount < 3) {
+            if (featureText) featureText.innerText = 'Waking up server...';
+            setTimeout(() => routeUserFlow(retryCount + 1), 4000);
         } else {
-            showBanner('Server is waking up. Please refresh in a few seconds.', 'error');
+            hideSplashScreen();
+            openAuthModal();
+            showBanner('Server took too long to respond. Please try signing in.', 'error');
         }
     }
 }
