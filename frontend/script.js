@@ -60,15 +60,27 @@ async function apiRequest(endpoint, method = 'GET', body = null) {
     try {
         res = await fetch(`${API_BASE}${endpoint}`, config);
     } catch (netErr) {
-        throw new Error('Cannot reach backend on port 5000. Make sure node server.js is running.');
+        const err = new Error('Server is waking up or unreachable. Please try again.');
+        err.status = 0;
+        throw err;
     }
 
     const data = await res.json().catch(() => ({ message: 'Invalid response from server' }));
     
     if (!res.ok) {
-        throw new Error(data.message || `Request failed with status ${res.status}`);
+        const err = new Error(data.message || `Request failed with status ${res.status}`);
+        err.status = res.status;
+        throw err;
     }
     return data;
+}
+
+function hideSplashScreen() {
+    const splash = document.getElementById('splashScreen');
+    if (!splash || splash.style.display === 'none') return;
+    splash.style.transform = 'translateY(-100%)';
+    splash.style.opacity = '0';
+    setTimeout(() => { splash.style.display = 'none'; }, 500);
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -92,10 +104,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 1300);
 
     setTimeout(() => {
-        const splash = document.getElementById('splashScreen');
-        splash.style.transform = "translateY(-100%)";
-        splash.style.opacity = "0";
-        setTimeout(() => { splash.style.display = "none"; }, 500);
         routeUserFlow();
     }, 2000);
 });
@@ -103,22 +111,30 @@ document.addEventListener('DOMContentLoaded', () => {
 async function routeUserFlow() {
     const hasFinishedTour = localStorage.getItem('tourCompleted');
     if (!hasFinishedTour) {
+        hideSplashScreen();
         document.getElementById('firstTimeTourOverlay').classList.remove('d-none');
         return;
     }
 
     const token = localStorage.getItem('cf_token');
     if (!token) {
+        hideSplashScreen();
         openAuthModal();
         return;
     }
 
     try {
-        currentUser = await apiRequest('/auth/profile');
-        initDashboardView();
+        currentUser = await apiRequest('/api/auth/profile');
+        hideSplashScreen();
+        await initDashboardView();
     } catch (err) {
-        localStorage.removeItem('cf_token');
-        openAuthModal();
+        hideSplashScreen();
+        if (err.status === 401) {
+            localStorage.removeItem('cf_token');
+            openAuthModal();
+        } else {
+            showBanner('Server is waking up. Please refresh in a few seconds.', 'error');
+        }
     }
 }
 
@@ -274,7 +290,7 @@ document.getElementById('setupForm').addEventListener('submit', async (e) => {
     const savingsGoal = parseFloat(document.getElementById('initGoal').value) || 0;
 
     try {
-        currentUser = await apiRequest('/auth/profile', 'PUT', { name, salary, savingsGoal });
+        currentUser = await apiRequest('/api/auth/profile', 'PUT', { name, salary, savingsGoal });
         document.getElementById('welcomeMessage').innerText = currentUser.name;
         setupModal.classList.add('d-none');
         showBanner('Profile updated successfully');
